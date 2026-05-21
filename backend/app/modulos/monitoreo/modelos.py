@@ -38,13 +38,13 @@ class ServicioMonitoreado:
 
 def _crear_servicios() -> dict[str, ServicioMonitoreado]:
     servicios = [
-        ServicioMonitoreado("nginx", "proxy", "http://nginx"),
-        ServicioMonitoreado("backend-nodo-1", "api", "http://backend-nodo-1:8001/api/salud"),
-        ServicioMonitoreado("backend-nodo-2", "api", "http://backend-nodo-2:8002/api/salud"),
+        ServicioMonitoreado("nginx", "proxy", "http://nginx/healthz"),
+        ServicioMonitoreado("backend-nodo-1", "api", "http://backend-nodo-1:8000/healthz"),
+        ServicioMonitoreado("backend-nodo-2", "api", "http://backend-nodo-2:8000/healthz"),
         ServicioMonitoreado("mysql-nodo-1", "base_datos", "mysql-nodo-1:3306"),
         ServicioMonitoreado("mysql-nodo-2", "base_datos", "mysql-nodo-2:3306"),
         ServicioMonitoreado("mysql-nodo-3", "base_datos", "mysql-nodo-3:3306"),
-        ServicioMonitoreado("phpmyadmin", "herramienta", "http://localhost:8081"),
+        ServicioMonitoreado("phpmyadmin", "herramienta", "http://phpmyadmin"),
     ]
     return {servicio.nombre: servicio for servicio in servicios}
 

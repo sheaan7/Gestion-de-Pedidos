@@ -34,10 +34,7 @@ def obtener_pedido(
     usuario: Usuario = Depends(obtener_usuario_actual),
     servicio: ServicioPedidos = Depends(obtener_servicio_pedidos),
 ) -> PedidoRespuesta:
-    pedido = servicio.obtener_pedido(pedido_id)
-    if usuario.rol != "admin" and pedido.usuario_id != usuario.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Acceso restringido")
-    return pedido
+    return servicio.obtener_pedido(pedido_id)
 
 
 @enrutador.put("/{pedido_id}", response_model=PedidoRespuesta)

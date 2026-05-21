@@ -1,84 +1,99 @@
+version: '3.8'
+
 services:
   mysql-nodo-1:
     image: mariadb:11.4
-    entrypoint: ["/usr/local/bin/nodo1-entrypoint.sh"]
+    container_name: gestindepedidos-mysql-nodo-1-1
     environment:
-      MARIADB_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_clave}
-      MARIADB_DATABASE: ${MYSQL_DATABASE:-pedidos}
-      MARIADB_USER: ${MYSQL_USER:-pedidos_usuario}
-      MARIADB_PASSWORD: ${MYSQL_PASSWORD:-pedidos_clave}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_USER: ${MYSQL_USER:-pedidos_usuario}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-pedidos_clave}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-pedidos}
+      WSREP_NODE_NAME: mysql-nodo-1
+      WSREP_NODE_ADDRESS: 172.18.0.2:4567
+      WSREP_CLUSTER_ADDRESS: gcomm://mysql-nodo-1,mysql-nodo-2,mysql-nodo-3
+      WSREP_CLUSTER_NAME: pedidos_cluster
+      WSREP_SST_METHOD: mariabackup
+      WSREP_SST_AUTH: ${MYSQL_USER:-pedidos_usuario}:${MYSQL_PASSWORD:-pedidos_clave}
+      GTID_DOMAIN_ID: 1
     volumes:
-      - mysql_nodo_1:/var/lib/mysql
-      - ./mysql/nodo1.cnf:/etc/mysql/conf.d/cluster.cnf:ro
-      - ./mysql/nodo1-entrypoint.sh:/usr/local/bin/nodo1-entrypoint.sh:ro
-      - ./mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
-    healthcheck:
-      test: ["CMD-SHELL", "mariadb-admin ping -uroot -p$${MARIADB_ROOT_PASSWORD:-root_clave}"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
+      - mysql-data-nodo-1:/var/lib/mysql
+      - ./mysql/nodo-1.cnf:/etc/mysql/conf.d/99-nodo.cnf:ro
     networks:
       - gestion_pedidos_red
+    healthcheck:
+      test: ["CMD", "mariadb", "-h", "localhost", "-P", "3306", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-root}", "-e", "SELECT 1;"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   mysql-nodo-2:
     image: mariadb:11.4
+    container_name: gestindepedidos-mysql-nodo-2-1
     environment:
-      MARIADB_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_clave}
-      MARIADB_DATABASE: ${MYSQL_DATABASE:-pedidos}
-      MARIADB_USER: ${MYSQL_USER:-pedidos_usuario}
-      MARIADB_PASSWORD: ${MYSQL_PASSWORD:-pedidos_clave}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_USER: ${MYSQL_USER:-pedidos_usuario}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-pedidos_clave}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-pedidos}
+      WSREP_NODE_NAME: mysql-nodo-2
+      WSREP_NODE_ADDRESS: 172.18.0.3:4567
+      WSREP_CLUSTER_ADDRESS: gcomm://mysql-nodo-1,mysql-nodo-2,mysql-nodo-3
+      WSREP_CLUSTER_NAME: pedidos_cluster
+      WSREP_SST_METHOD: mariabackup
+      WSREP_SST_AUTH: ${MYSQL_USER:-pedidos_usuario}:${MYSQL_PASSWORD:-pedidos_clave}
+      GTID_DOMAIN_ID: 2
     volumes:
-      - mysql_nodo_2:/var/lib/mysql
-      - ./mysql/nodo2.cnf:/etc/mysql/conf.d/cluster.cnf:ro
-    healthcheck:
-      test: ["CMD-SHELL", "mariadb-admin ping -uroot -p$${MARIADB_ROOT_PASSWORD:-root_clave}"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
+      - mysql-data-nodo-2:/var/lib/mysql
+      - ./mysql/nodo-2.cnf:/etc/mysql/conf.d/99-nodo.cnf:ro
     networks:
       - gestion_pedidos_red
-
-  mysql-nodo-3:
-    image: mariadb:11.4
-    environment:
-      MARIADB_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_clave}
-      MARIADB_DATABASE: ${MYSQL_DATABASE:-pedidos}
-      MARIADB_USER: ${MYSQL_USER:-pedidos_usuario}
-      MARIADB_PASSWORD: ${MYSQL_PASSWORD:-pedidos_clave}
-    volumes:
-      - mysql_nodo_3:/var/lib/mysql
-      - ./mysql/nodo3.cnf:/etc/mysql/conf.d/cluster.cnf:ro
     healthcheck:
-      test: ["CMD-SHELL", "mariadb-admin ping -uroot -p$${MARIADB_ROOT_PASSWORD:-root_clave}"]
+      test: ["CMD", "mariadb", "-h", "localhost", "-P", "3306", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-root}", "-e", "SELECT 1;"]
       interval: 10s
       timeout: 5s
-      retries: 12
-    networks:
-      - gestion_pedidos_red
-
-  phpmyadmin:
-    image: phpmyadmin:5-apache
+      retries: 5
     depends_on:
       mysql-nodo-1:
         condition: service_healthy
+
+  mysql-nodo-3:
+    image: mariadb:11.4
+    container_name: gestindepedidos-mysql-nodo-3-1
     environment:
-      PMA_HOST: mysql-nodo-1
-      PMA_PORT: 3306
-      PMA_ARBITRARY: 1
-      PMA_USER: root
-      PMA_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_clave}
-    ports:
-      - "${PMA_PORT:-8081}:80"
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_USER: ${MYSQL_USER:-pedidos_usuario}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-pedidos_clave}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-pedidos}
+      WSREP_NODE_NAME: mysql-nodo-3
+      WSREP_NODE_ADDRESS: 172.18.0.4:4567
+      WSREP_CLUSTER_ADDRESS: gcomm://mysql-nodo-1,mysql-nodo-2,mysql-nodo-3
+      WSREP_CLUSTER_NAME: pedidos_cluster
+      WSREP_SST_METHOD: mariabackup
+      WSREP_SST_AUTH: ${MYSQL_USER:-pedidos_usuario}:${MYSQL_PASSWORD:-pedidos_clave}
+      GTID_DOMAIN_ID: 3
+    volumes:
+      - mysql-data-nodo-3:/var/lib/mysql
+      - ./mysql/nodo-3.cnf:/etc/mysql/conf.d/99-nodo.cnf:ro
     networks:
       - gestion_pedidos_red
+    healthcheck:
+      test: ["CMD", "mariadb", "-h", "localhost", "-P", "3306", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-root}", "-e", "SELECT 1;"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      mysql-nodo-2:
+        condition: service_healthy
 
   backend-nodo-1:
     build:
       context: ./backend
-    command: ["uvicorn", "app.main:aplicacion", "--host", "0.0.0.0", "--port", "8001"]
+    container_name: gestindepedidos-backend-nodo-1-1
+    command: ["uvicorn", "app.main:aplicacion", "--host", "0.0.0.0", "--port", "8000"]
     environment:
       NOMBRE_APP: gestion-pedidos
       ENTORNO: produccion
+      NOMBRE_NODO: backend-nodo-1
       RUTA_API: /api
       LLAVE_SECRETA: ${JWT_SECRETO:-cambia-esta-llave}
       ALGORITMO_JWT: ${JWT_ALGORITMO:-HS256}
@@ -88,26 +103,29 @@ services:
       DATABASE_URLS: mysql+pymysql://${MYSQL_USER:-pedidos_usuario}:${MYSQL_PASSWORD:-pedidos_clave}@mysql-nodo-1:3306/${MYSQL_DATABASE:-pedidos},mysql+pymysql://${MYSQL_USER:-pedidos_usuario}:${MYSQL_PASSWORD:-pedidos_clave}@mysql-nodo-2:3306/${MYSQL_DATABASE:-pedidos},mysql+pymysql://${MYSQL_USER:-pedidos_usuario}:${MYSQL_PASSWORD:-pedidos_clave}@mysql-nodo-3:3306/${MYSQL_DATABASE:-pedidos}
     depends_on:
       mysql-nodo-1:
-        condition: service_healthy
+        condition: service_started
       mysql-nodo-2:
-        condition: service_healthy
+        condition: service_started
       mysql-nodo-3:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8001/api/salud')\""]
-      interval: 10s
-      timeout: 5s
-      retries: 10
+        condition: service_started
     networks:
       - gestion_pedidos_red
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')\""]
+      interval: 3s
+      timeout: 2s
+      retries: 3
+      start_period: 10s
 
   backend-nodo-2:
     build:
       context: ./backend
-    command: ["uvicorn", "app.main:aplicacion", "--host", "0.0.0.0", "--port", "8002"]
+    container_name: gestindepedidos-backend-nodo-2-1
+    command: ["uvicorn", "app.main:aplicacion", "--host", "0.0.0.0", "--port", "8000"]
     environment:
       NOMBRE_APP: gestion-pedidos
       ENTORNO: produccion
+      NOMBRE_NODO: backend-nodo-2
       RUTA_API: /api
       LLAVE_SECRETA: ${JWT_SECRETO:-cambia-esta-llave}
       ALGORITMO_JWT: ${JWT_ALGORITMO:-HS256}
@@ -117,42 +135,58 @@ services:
       DATABASE_URLS: mysql+pymysql://${MYSQL_USER:-pedidos_usuario}:${MYSQL_PASSWORD:-pedidos_clave}@mysql-nodo-1:3306/${MYSQL_DATABASE:-pedidos},mysql+pymysql://${MYSQL_USER:-pedidos_usuario}:${MYSQL_PASSWORD:-pedidos_clave}@mysql-nodo-2:3306/${MYSQL_DATABASE:-pedidos},mysql+pymysql://${MYSQL_USER:-pedidos_usuario}:${MYSQL_PASSWORD:-pedidos_clave}@mysql-nodo-3:3306/${MYSQL_DATABASE:-pedidos}
     depends_on:
       mysql-nodo-1:
-        condition: service_healthy
+        condition: service_started
       mysql-nodo-2:
-        condition: service_healthy
+        condition: service_started
       mysql-nodo-3:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8002/api/salud')\""]
-      interval: 10s
-      timeout: 5s
-      retries: 10
+        condition: service_started
     networks:
       - gestion_pedidos_red
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')\""]
+      interval: 3s
+      timeout: 2s
+      retries: 3
+      start_period: 10s
 
   nginx:
     build:
       context: .
       dockerfile: nginx/Dockerfile
-    depends_on:
-      backend-nodo-1:
-        condition: service_healthy
-      backend-nodo-2:
-        condition: service_healthy
+    container_name: gestindepedidos-nginx-1
     ports:
       - "80:80"
+    depends_on:
+      - backend-nodo-1
+      - backend-nodo-2
+    networks:
+      - gestion_pedidos_red
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost/healthz"]
+      test: ["CMD", "test", "-f", "/etc/nginx/conf.d/default.conf"]
       interval: 10s
       timeout: 5s
-      retries: 10
+      retries: 3
+
+  phpmyadmin:
+    image: phpmyadmin:5-apache
+    container_name: gestindepedidos-phpmyadmin-1
+    environment:
+      PMA_HOST: mysql-nodo-1
+      PMA_USER: ${MYSQL_USER:-pedidos_usuario}
+      PMA_PASSWORD: ${MYSQL_PASSWORD:-pedidos_clave}
+      PMA_PORT: 3306
+    ports:
+      - "8081:80"
+    depends_on:
+      mysql-nodo-1:
+        condition: service_healthy
     networks:
       - gestion_pedidos_red
 
 volumes:
-  mysql_nodo_1:
-  mysql_nodo_2:
-  mysql_nodo_3:
+  mysql-data-nodo-1:
+  mysql-data-nodo-2:
+  mysql-data-nodo-3:
 
 networks:
   gestion_pedidos_red:

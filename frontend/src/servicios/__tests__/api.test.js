@@ -1,4 +1,5 @@
-import { CircuitBreaker, RetryManager } from '../api.js';
+import { jest } from '@jest/globals'
+import { CircuitBreaker, RetryManager, obtenerSalud, solicitudUnaVez } from '../api.js';
 
 describe('CircuitBreaker', () => {
   test('debe estar en estado CERRADO inicialmente', () => {
@@ -50,5 +51,84 @@ describe('RetryManager', () => {
     manager.registrarIntento();
     manager.registrarExito();
     expect(manager.obtenerIntentos()).toBe(0);
+  });
+});
+
+describe('solicitudes HTTP', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  test('solicitudUnaVez corta una petición colgada con timeout', async () => {
+    jest.useFakeTimers();
+    global.fetch = jest.fn((_, opciones = {}) => new Promise((_, reject) => {
+      opciones.signal?.addEventListener('abort', () => {
+        const error = new Error('Aborted')
+        error.name = 'AbortError'
+        reject(error)
+      }, { once: true })
+    }))
+
+    const promesa = solicitudUnaVez('/api/salud', {}, null, { timeoutMs: 50 })
+    const expectativa = expect(promesa).rejects.toThrow('La solicitud tardó demasiado en responder')
+
+    await jest.advanceTimersByTimeAsync(50);
+
+    await expectativa
+  });
+
+  test('obtenerSalud reintenta una vez ante un fallo transitorio', async () => {
+    global.fetch = jest
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ estado: 'ok' })
+      });
+
+    const resultado = await obtenerSalud();
+
+    expect(resultado).toEqual({ estado: 'ok' });
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  test('obtenerSalud sigue reintentando ante 503 hasta obtener éxito', async () => {
+    jest.useFakeTimers();
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ detail: 'Servicio no disponible' })
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ detail: 'Servicio no disponible' })
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ detail: 'Servicio no disponible' })
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ estado: 'ok' })
+      });
+
+    const promesa = obtenerSalud();
+    await jest.advanceTimersByTimeAsync(1000);
+    const resultado = await promesa;
+
+    expect(resultado).toEqual({ estado: 'ok' });
+    expect(global.fetch).toHaveBeenCalledTimes(4);
   });
 });

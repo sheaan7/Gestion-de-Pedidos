@@ -10,8 +10,13 @@ class CircuitBreaker {
   registrarFallo() {
     this.contadorFallos++
     if (this.contadorFallos >= this.umbralFallos) {
+      // Solo actualizar el timestamp al ABRIR por primera vez o al volver de SEMI_ABIERTO.
+      // Si ya estaba ABIERTO, NO resetear el timer: eso evita que los reintentos
+      // del polling reinicien el reloj y el circuit nunca se recupere.
+      if (this.estado !== 'ABIERTO') {
+        this.timestampApertura = Date.now()
+      }
       this.estado = 'ABIERTO'
-      this.timestampApertura = Date.now()
     }
   }
 
@@ -67,50 +72,31 @@ class RetryManager {
   }
 
   hayIntentosPendientes() {
-    return true
+    return this.intentos < this.maxReintentos
   }
 }
 
-const circuitBreaker = new CircuitBreaker(3, 30000)
+// umbralFallos=5: el dashboard lanza 4 requests paralelos, no abrir con solo 3
+// tiempoReintento=5000: nginx hace el failover en <1s, no tiene sentido bloquear 30s
+const circuitBreaker = new CircuitBreaker(5, 5000)
 const retryManager = new RetryManager()
 
-async function realizarLlamadaConReintentos(url, opciones = {}) {
-  if (!circuitBreaker.puedeIntentarAhora()) {
-    throw new Error(`Circuit breaker abierto. Reintentando en ${30}s`)
-  }
+const URL_BASE = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) || ''
+const TIEMPO_ESPERA_MS = 5000
+const RETRY_INICIAL_MS = 100
+const RETRY_MAXIMO_MS = 2000
 
-  try {
-    const respuesta = await fetch(url, opciones)
-    
-    if (!respuesta.ok && respuesta.status >= 500) {
-      throw new Error(`Error del servidor: ${respuesta.status}`)
-    }
-    
-    circuitBreaker.registrarExito()
-    retryManager.registrarExito()
-    
-    return respuesta
-  } catch (error) {
-    const delay = retryManager.calcularDelay(retryManager.obtenerIntentos())
-    retryManager.registrarIntento()
-    
-    console.log(`Reintentando en ${delay}ms (intento ${retryManager.obtenerIntentos()} de ∞)`)
-    
-    circuitBreaker.registrarFallo()
-    
-    return new Promise((resolve, reject) => {
-      setTimeout(() => {
-        realizarLlamadaConReintentos(url, opciones)
-          .then(resolve)
-          .catch(reject)
-      }, delay)
-    })
+const esMetodoSeguro = (metodo = 'GET') => ['GET', 'HEAD', 'OPTIONS'].includes(metodo.toUpperCase())
+
+const esErrorTransitorio = (error) => {
+  if (error?.estado >= 500) {
+    return true
   }
+  return error instanceof TypeError || error?.name === 'AbortError'
 }
 
-const URL_BASE = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) || ''
-
 const construirUrl = (ruta) => `${URL_BASE}${ruta}`
+const esperar = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const leerRespuesta = async (respuesta) => {
   if (respuesta.status === 204) {
@@ -124,27 +110,77 @@ const leerRespuesta = async (respuesta) => {
   return texto ? { mensaje: texto } : null
 }
 
-const solicitud = async (ruta, opciones = {}, token) => {
-  const encabezados = {
+const normalizarEncabezados = (encabezados = {}, token) => {
+  const resultado = {
     'Content-Type': 'application/json',
-    ...(opciones.headers || {})
+    ...encabezados
   }
   if (token) {
-    encabezados.Authorization = `Bearer ${token}`
+    resultado.Authorization = `Bearer ${token}`
   }
-  const respuesta = await fetch(construirUrl(ruta), {
-    ...opciones,
-    headers: encabezados
-  })
-  const datos = await leerRespuesta(respuesta)
-  if (!respuesta.ok) {
-    const mensaje = datos?.detail || datos?.mensaje || 'Error en la solicitud'
-    const error = new Error(mensaje)
-    error.estado = respuesta.status
-    throw error
-  }
-  return datos
+  return resultado
 }
+
+async function solicitudUnaVez(ruta, opciones = {}, token, { timeoutMs = TIEMPO_ESPERA_MS } = {}) {
+  const controlador = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const idTiempo = controlador ? setTimeout(() => controlador.abort(), timeoutMs) : null
+  try {
+    const respuesta = await fetch(construirUrl(ruta), {
+      ...opciones,
+      signal: controlador?.signal,
+      headers: normalizarEncabezados(opciones.headers, token)
+    })
+    const datos = await leerRespuesta(respuesta)
+    if (!respuesta.ok) {
+      const mensaje = datos?.detail || datos?.mensaje || 'Error en la solicitud'
+      const error = new Error(mensaje)
+      error.estado = respuesta.status
+      throw error
+    }
+    return datos
+  } catch (error) {
+    if (error?.name === 'AbortError') {
+      const timeoutError = new Error('La solicitud tardó demasiado en responder')
+      timeoutError.estado = 504
+      throw timeoutError
+    }
+    throw error
+  } finally {
+    if (idTiempo) {
+      clearTimeout(idTiempo)
+    }
+  }
+}
+
+async function solicitudConReintento(ruta, opciones = {}, token, config = {}) {
+  const metodo = (opciones.method || 'GET').toUpperCase()
+  if (!esMetodoSeguro(metodo)) {
+    return solicitudUnaVez(ruta, opciones, token, config)
+  }
+
+  // Default 5 reintentos para evitar loops infinitos cuando el backend está completamente caído
+  const maxIntentos = Number.isFinite(config.maxIntentos) ? config.maxIntentos : 5
+  let intento = 0
+  let ultimoError
+  while (true) {
+    if (intento >= maxIntentos) {
+      throw ultimoError || new Error('Se alcanzó el límite de reintentos')
+    }
+    try {
+      return await solicitudUnaVez(ruta, opciones, token, config)
+    } catch (error) {
+      ultimoError = error
+      if (!esErrorTransitorio(error)) {
+        throw error
+      }
+      const delay = Math.min(RETRY_INICIAL_MS * Math.pow(2, intento), RETRY_MAXIMO_MS)
+      intento += 1
+      await esperar(delay)
+    }
+  }
+}
+
+const solicitud = async (ruta, opciones = {}, token) => solicitudUnaVez(ruta, opciones, token)
 
 export const registrarUsuario = (datos) =>
   solicitud('/api/autenticacion/registro', {
@@ -158,11 +194,12 @@ export const iniciarSesion = (credenciales) =>
     body: JSON.stringify(credenciales)
   })
 
-export const obtenerUsuarioActual = (token) => solicitud('/api/autenticacion/me', {}, token)
+export const obtenerUsuarioActual = (token) =>
+  solicitudConReintento('/api/autenticacion/me', {}, token)
 
-export const listarPedidos = (token) => solicitud('/api/pedidos', {}, token)
+export const listarPedidos = (token) => solicitudConReintento('/api/pedidos', {}, token)
 
-export const obtenerPedido = (id, token) => solicitud(`/api/pedidos/${id}`, {}, token)
+export const obtenerPedido = (id, token) => solicitudConReintento(`/api/pedidos/${id}`, {}, token)
 
 export const crearPedido = (datos, token) =>
   solicitud('/api/pedidos', {
@@ -187,27 +224,36 @@ export const actualizarEstadoPedido = (id, estado, token) =>
     body: JSON.stringify({ estado })
   }, token)
 
-export const obtenerSalud = () => solicitud('/api/salud')
+export const obtenerSalud = (config = {}) => solicitudConReintento('/api/salud', {}, undefined, config)
 
-export const obtenerSaludDetalle = () => solicitud('/api/salud/detalle')
+export const obtenerSaludDetalle = (config = {}) => solicitudConReintento('/api/salud/detalle', {}, undefined, config)
 
-export const obtenerMonitoreoEstado = () => solicitud('/api/monitoreo/estado')
+export const obtenerMonitoreoEstado = (token, config = {}) =>
+  solicitudConReintento('/api/monitoreo/estado', {}, token, config)
 
-export const simularFalla = ({ servicio, detalle } = {}) =>
+export const obtenerSaludNodos = (token, config = {}) =>
+  solicitudConReintento('/api/monitoreo/nodos/salud', {}, token, config)
+
+export const simularFalla = ({ servicio, detalle } = {}, token) =>
   solicitud('/api/monitoreo/falla', {
     method: 'POST',
     body: JSON.stringify({
       servicio: servicio || 'backend-nodo-1',
       detalle: detalle || null
     })
-  })
+  }, token)
 
-export const recuperarMonitoreo = ({ servicio } = {}) =>
+export const recuperarMonitoreo = ({ servicio } = {}, token) =>
   solicitud('/api/monitoreo/recuperar', {
     method: 'POST',
     body: JSON.stringify({
       servicio: servicio || null
     })
-  })
+  }, token)
 
-export { CircuitBreaker, RetryManager, realizarLlamadaConReintentos }
+export { CircuitBreaker, RetryManager, solicitudUnaVez, solicitudConReintento, realizarLlamadaConReintentos }
+
+function realizarLlamadaConReintentos(url, opciones = {}, token, config = {}) {
+  const ruta = url.startsWith(URL_BASE) ? url.slice(URL_BASE.length) : url
+  return solicitudConReintento(ruta, opciones, token, config)
+}

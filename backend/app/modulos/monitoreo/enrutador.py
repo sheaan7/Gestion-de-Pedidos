@@ -1,12 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException
 from .esquemas import FallaSolicitud, RecuperacionSolicitud
 from pydantic import BaseModel
-from datetime import datetime
-from sqlalchemy.exc import SQLAlchemyError
 
 from .servicio import estado_monitoreo
+from .verificador import obtener_estado_real_nodos
 from app.base_datos import gestor_conexion, SessionLocal
-from app.modelos.monitoreo import EventoFallover
+from app.modelos.monitoreo import EventoContenedor, EventoFallover
 from app.modulos.auth.dependencias import obtener_usuario_actual
 
 
@@ -19,6 +18,17 @@ class ReporteFallo(BaseModel):
 
 @enrutador.get("/estado")
 def leer_estado() -> dict[str, object]:
+    # Sincronizar estado en memoria con verificación real antes de responder
+    estado_real = obtener_estado_real_nodos()
+    for servicio in estado_real.get("servicios", []):
+        nombre = servicio["nombre"]
+        try:
+            if servicio["estado"] == "falla":
+                estado_monitoreo.repositorio.estado.servicios[nombre].marcar_falla(servicio["detalle"])
+            else:
+                estado_monitoreo.repositorio.estado.servicios[nombre].recuperar()
+        except (KeyError, AttributeError):
+            pass
     return estado_monitoreo.obtener_estado()
 
 
@@ -35,34 +45,38 @@ def recuperar(solicitud: RecuperacionSolicitud | None = None) -> dict[str, objec
 
 
 @enrutador.get("/nodos/salud")
-async def obtener_salud_nodos(usuario = Depends(obtener_usuario_actual)):
-    """Retorna salud actual de todos los nodos MySQL"""
-    return {
-        "timestamp": datetime.utcnow().isoformat(),
-        "nodos": gestor_conexion.obtener_salud_todos()
-    }
+def obtener_salud_nodos():
+    return obtener_estado_real_nodos()
 
 
 @enrutador.get("/eventos")
 async def obtener_eventos_fallover(
     usuario = Depends(obtener_usuario_actual),
     limite: int = 50,
-    offset: int = 0
+    offset: int = 0,
+    nodo: str | None = None,
+    evento_tipo: str | None = None,
 ):
-    """Lista eventos de fallover (solo para admin)"""
+    """Lista eventos de contenedores (solo para admin)."""
     if usuario.rol != "admin":
         raise HTTPException(status_code=403, detail="Acceso denegado")
     
     db = SessionLocal()
     try:
-        eventos = db.query(EventoFallover)\
-            .order_by(EventoFallover.timestamp.desc())\
-            .limit(limite)\
-            .offset(offset)\
+        consulta = db.query(EventoContenedor)
+        if nodo:
+            consulta = consulta.filter(EventoContenedor.nodo == nodo)
+        if evento_tipo:
+            consulta = consulta.filter(EventoContenedor.evento_tipo == evento_tipo)
+        eventos = (
+            consulta.order_by(EventoContenedor.timestamp.desc())
+            .limit(limite)
+            .offset(offset)
             .all()
+        )
         
         return {
-            "total": db.query(EventoFallover).count(),
+            "total": consulta.count(),
             "eventos": [evento.a_dict() for evento in eventos]
         }
     finally:

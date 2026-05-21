@@ -1,5 +1,9 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react'
-import { iniciarSesion as iniciarSesionApi, obtenerUsuarioActual } from '../servicios/api'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  iniciarSesion as iniciarSesionApi,
+  obtenerUsuarioActual,
+  obtenerSalud
+} from '../servicios/api'
 
 const CLAVE_TOKEN = 'token_acceso'
 
@@ -12,7 +16,7 @@ export function ProveedorAuth({ children }) {
   const [error, setError] = useState(null)
   const [estadoConexion, establecerEstadoConexion] = useState('conectado')
   const [intentosReconexion, establecerIntentosReconexion] = useState(0)
-  const [tiempoUltimaConexion, establecerTiempoUltimaConexion] = useState(Date.now())
+  const referenciaUltimaConexion = useRef(Date.now())
 
   const limpiarSesion = () => {
     localStorage.removeItem(CLAVE_TOKEN)
@@ -26,7 +30,11 @@ export function ProveedorAuth({ children }) {
       setUsuario(usuarioActual)
       setToken(tokenActual)
     } catch (err) {
-      limpiarSesion()
+      // Solo cerrar sesión si el servidor rechaza explícitamente el token (401)
+      // Los errores de red/504 durante failover no deben desloguear al usuario
+      if (err?.estado === 401) {
+        limpiarSesion()
+      }
     } finally {
       setCargando(false)
     }
@@ -42,37 +50,52 @@ export function ProveedorAuth({ children }) {
   }, [])
 
   useEffect(() => {
-    const intervaloPolling = setInterval(async () => {
-      try {
-        const respuesta = await fetch('/api/monitoreo/nodos/salud', {
-          headers: { 'Authorization': `Bearer ${localStorage.getItem('token_acceso')}` }
-        })
-        
-        if (respuesta.ok) {
-          establecerEstadoConexion('conectado')
-          establecerIntentosReconexion(0)
-          establecerTiempoUltimaConexion(Date.now())
-        } else {
-          const tiempoSinConexion = Date.now() - tiempoUltimaConexion
-          if (tiempoSinConexion > 30000) {
-            establecerEstadoConexion('caído')
-          } else {
-            establecerEstadoConexion('reconectando')
-          }
-          establecerIntentosReconexion(prev => prev + 1)
+    let activo = true
+    let temporizador = null
+    let peticionEnCurso = false
+
+    const sondearConexion = async () => {
+      if (!activo || peticionEnCurso) {
+        return
+      }
+      const tokenActivo = localStorage.getItem('token_acceso')
+      if (!tokenActivo) {
+        if (activo) {
+          temporizador = setTimeout(sondearConexion, 5000)
         }
+        return
+      }
+      peticionEnCurso = true
+      try {
+        // Usar el endpoint público de salud: no requiere autenticación ni rol admin
+        await obtenerSalud({ maxIntentos: 3, timeoutMs: 800 })
+        establecerEstadoConexion('conectado')
+        establecerIntentosReconexion(0)
+        referenciaUltimaConexion.current = Date.now()
       } catch (error) {
-        const tiempoSinConexion = Date.now() - tiempoUltimaConexion
+        const tiempoSinConexion = Date.now() - referenciaUltimaConexion.current
         if (tiempoSinConexion > 30000) {
           establecerEstadoConexion('caído')
         } else {
           establecerEstadoConexion('reconectando')
         }
+        establecerIntentosReconexion((prev) => prev + 1)
+      } finally {
+        peticionEnCurso = false
+        if (activo) {
+          temporizador = setTimeout(sondearConexion, 5000)
+        }
       }
-    }, 5000)
+    }
 
-    return () => clearInterval(intervaloPolling)
-  }, [tiempoUltimaConexion])
+    sondearConexion()
+    return () => {
+      activo = false
+      if (temporizador) {
+        clearTimeout(temporizador)
+      }
+    }
+  }, [])
 
   const iniciarSesion = async (credenciales) => {
     setError(null)

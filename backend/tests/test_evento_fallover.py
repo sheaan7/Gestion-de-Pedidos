@@ -1,6 +1,6 @@
 import pytest
 from datetime import datetime
-from app.modelos.monitoreo import EventoFallover
+from app.modelos.monitoreo import EventoContenedor, EventoFallover
 
 def test_evento_fallover_creacion():
     """Debe crear evento con timestamp automático"""
@@ -36,3 +36,20 @@ def test_evento_fallover_serializacion():
     evento_dict = evento.a_dict()
     assert "timestamp" in evento_dict
     assert evento_dict["tipo_evento"] == "NODE_DOWN"
+
+
+def test_evento_contenedor_serializacion():
+    evento = EventoContenedor(
+        nodo="backend-nodo-1",
+        evento_tipo="request_ok",
+        descripcion="GET /api/salud",
+        latencia_ms=120,
+        nodo_fallback="mysql-nodo-2",
+        request_id="req-123",
+    )
+
+    evento_dict = evento.a_dict()
+    assert evento_dict["nodo"] == "backend-nodo-1"
+    assert evento_dict["evento_tipo"] == "request_ok"
+    assert evento_dict["latencia_ms"] == 120
+    assert evento_dict["request_id"] == "req-123"

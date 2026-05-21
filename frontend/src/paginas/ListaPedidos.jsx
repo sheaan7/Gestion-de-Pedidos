@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ContextoAuth } from '../contextos/ContextoAuth'
 import { eliminarPedido, listarPedidos } from '../servicios/api'
 
-const formatearEstado = (estado) => estado.replace('_', ' ')
+const formatearEstado = (estado = '') => estado.replace('_', ' ')
 
 export default function ListaPedidos() {
   const { token, usuario } = useContext(ContextoAuth)
@@ -118,7 +118,7 @@ export default function ListaPedidos() {
                       {formatearEstado(pedido.estado)}
                     </span>
                   </td>
-                  <td>${pedido.total.toFixed(2)}</td>
+                  <td>${Number(pedido.total ?? 0).toFixed(2)}</td>
                   <td>{new Date(pedido.creado_en).toLocaleString('es-ES')}</td>
                   <td>
                     <div className="acciones">

@@ -26,3 +26,58 @@ def test_falla_y_recuperacion(cliente):
     assert respuesta_recuperar.status_code == 200
     assert respuesta_recuperar.json()["estado"] == "ok"
     assert respuesta_recuperar.json()["resumen"]["caidos"] == 0
+
+
+def test_salud_nodos_refleja_verificacion_real(cliente, monkeypatch):
+    from app.modulos.monitoreo import verificador
+    from app.configuracion import obtener_configuracion
+
+    configuracion = obtener_configuracion()
+
+    def verificar_http(ruta: str, timeout: int = 2):
+      if "backend-nodo-1" in ruta:
+          return False, "backend-nodo-1 no responde"
+      return True, "operativo"
+
+    def verificar_mysql(nombre: str):
+      return True, "operativo"
+
+    monkeypatch.setattr(verificador, "verificar_http", verificar_http)
+    monkeypatch.setattr(verificador, "verificar_mysql", verificar_mysql)
+    monkeypatch.setenv("NOMBRE_NODO", "backend-nodo-2")
+
+    respuesta_login = cliente.post(
+        "/api/autenticacion/login",
+        json={
+            "correo": configuracion.admin_correo,
+            "clave": configuracion.admin_clave,
+        },
+    )
+    assert respuesta_login.status_code == 200
+    token = respuesta_login.json()["token_acceso"]
+
+    respuesta = cliente.get(
+        "/api/monitoreo/nodos/salud",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert respuesta.status_code == 200
+    datos = respuesta.json()
+    assert datos["resumen"]["caidos"] == 1
+    assert any(
+        servicio["nombre"] == "backend-nodo-1" and servicio["estado"] == "falla"
+        for servicio in datos["servicios"]
+    )
+
+
+def test_verificar_mysql_usa_resultado_real(monkeypatch):
+    from app.modulos.monitoreo import verificador
+
+    monkeypatch.setattr(
+        verificador.gestor_conexion,
+        "verificar_nodo",
+        lambda nombre: (False, f"{nombre} sin conexión"),
+    )
+
+    exito, detalle = verificador.verificar_mysql("mysql-nodo-1")
+    assert exito is False
+    assert detalle == "nodo-1 sin conexión"

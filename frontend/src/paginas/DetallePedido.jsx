@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ContextoAuth } from '../contextos/ContextoAuth'
 import { actualizarEstadoPedido, eliminarPedido, obtenerPedido } from '../servicios/api'
+import { generarIdLocal } from '../utilidades/generadorIdLocal'
 
 const opcionesEstado = ['pendiente', 'en_proceso', 'enviado', 'entregado']
 
@@ -19,7 +20,13 @@ export default function DetallePedido() {
   const cargarPedido = async () => {
     try {
       const datos = await obtenerPedido(id, token)
-      setPedido(datos)
+      setPedido({
+        ...datos,
+        detalles: (datos.detalles || []).map((detalle) => ({
+          ...detalle,
+          id: detalle.id ?? generarIdLocal()
+        }))
+      })
       setEstadoSeleccionado(datos.estado)
     } catch (err) {
       setError(err.message || 'No se pudo cargar el pedido')
@@ -31,6 +38,12 @@ export default function DetallePedido() {
   useEffect(() => {
     if (token) {
       cargarPedido()
+      return
+    }
+
+    if (!token) {
+      setError('Debes iniciar sesión para ver este pedido')
+      setCargando(false)
     }
   }, [token, id])
 
@@ -64,9 +77,15 @@ export default function DetallePedido() {
     return (
       <section className="seccion">
         <h1 className="titulo-seccion">Pedido no encontrado</h1>
+        {error && <div className="mensaje-error">{error}</div>}
+        <Link className="boton boton-secundario" to="/pedidos">Volver a pedidos</Link>
       </section>
     )
   }
+
+  const detallesPedido = pedido.detalles || []
+  const totalPedido = Number(pedido.total ?? 0).toFixed(2)
+  const estadoPedido = pedido.estado || 'pendiente'
 
   return (
     <section className="seccion">
@@ -92,7 +111,7 @@ export default function DetallePedido() {
         <div className="fila">
           <div>
             <h3>Estado</h3>
-            <span className={`estado-etiqueta estado-${pedido.estado}`}>{pedido.estado}</span>
+            <span className={`estado-etiqueta estado-${estadoPedido}`}>{estadoPedido}</span>
           </div>
           <div>
             <h3>Dirección</h3>
@@ -100,7 +119,7 @@ export default function DetallePedido() {
           </div>
           <div>
             <h3>Total</h3>
-            <p>${pedido.total.toFixed(2)}</p>
+            <p>${totalPedido}</p>
           </div>
         </div>
       </div>
@@ -130,20 +149,20 @@ export default function DetallePedido() {
       <div className="tarjeta">
         <h3>Detalles</h3>
         <div className="detalle-lista">
-          {pedido.detalles.map((detalle) => (
+          {detallesPedido.map((detalle) => (
             <div className="detalle-item" key={detalle.id}>
               <div>
                 <strong>{detalle.nombre_producto}</strong>
                 <div>
-                  {detalle.cantidad} x ${detalle.precio_unitario.toFixed(2)}
+                  {detalle.cantidad} x ${Number(detalle.precio_unitario ?? 0).toFixed(2)}
                 </div>
               </div>
-              <div>${detalle.subtotal.toFixed(2)}</div>
+              <div>${Number(detalle.subtotal ?? 0).toFixed(2)}</div>
             </div>
           ))}
         </div>
       </div>
-      <div className="resumen-total">Total: ${pedido.total.toFixed(2)}</div>
+      <div className="resumen-total">Total: ${totalPedido}</div>
     </section>
   )
 }

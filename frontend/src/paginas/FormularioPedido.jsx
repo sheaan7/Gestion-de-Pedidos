@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ContextoAuth } from '../contextos/ContextoAuth'
 import { actualizarPedido, crearPedido, obtenerPedido } from '../servicios/api'
+import { generarIdLocal } from '../utilidades/generadorIdLocal'
 
 const detalleVacio = {
   nombre_producto: '',
@@ -10,7 +11,7 @@ const detalleVacio = {
 }
 
 const crearDetalle = (detalle = detalleVacio) => ({
-  idLocal: crypto.randomUUID(),
+  idLocal: generarIdLocal(),
   nombre_producto: detalle.nombre_producto,
   cantidad: detalle.cantidad,
   precio_unitario: detalle.precio_unitario
@@ -23,6 +24,7 @@ export default function FormularioPedido() {
   const [direccionEntrega, setDireccionEntrega] = useState('')
   const [detalles, setDetalles] = useState([crearDetalle()])
   const [cargando, setCargando] = useState(esEdicion)
+  const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState('')
   const navegar = useNavigate()
 
@@ -31,12 +33,12 @@ export default function FormularioPedido() {
       try {
         const datos = await obtenerPedido(id, token)
         setDireccionEntrega(datos.direccion_entrega)
-        setDetalles(
-          datos.detalles.map((detalle) => ({
-            idLocal: crypto.randomUUID(),
-            nombre_producto: detalle.nombre_producto,
-            cantidad: detalle.cantidad,
-            precio_unitario: detalle.precio_unitario
+          setDetalles(
+            datos.detalles.map((detalle) => ({
+              idLocal: generarIdLocal(),
+              nombre_producto: detalle.nombre_producto,
+              cantidad: detalle.cantidad,
+              precio_unitario: detalle.precio_unitario
           }))
         )
       } catch (err) {
@@ -48,6 +50,12 @@ export default function FormularioPedido() {
 
     if (esEdicion && token) {
       cargarPedido()
+      return
+    }
+
+    if (esEdicion && !token) {
+      setError('Debes iniciar sesión para editar un pedido')
+      setCargando(false)
     }
   }, [esEdicion, id, token])
 
@@ -78,6 +86,7 @@ export default function FormularioPedido() {
       setError('Agrega al menos un producto')
       return
     }
+    setGuardando(true)
     const payload = {
       direccion_entrega: direccionEntrega,
       detalles: detalles.map((detalle) => ({
@@ -94,6 +103,8 @@ export default function FormularioPedido() {
       navegar(`/pedidos/${respuesta.id}`)
     } catch (err) {
       setError(err.message || 'No se pudo guardar el pedido')
+    } finally {
+      setGuardando(false)
     }
   }
 
@@ -174,10 +185,15 @@ export default function FormularioPedido() {
           </button>
         </div>
         <div className="acciones">
-          <button type="submit" className="boton boton-primario">
-            {esEdicion ? 'Actualizar pedido' : 'Crear pedido'}
+          <button type="submit" className="boton boton-primario" disabled={guardando}>
+            {guardando ? 'Guardando...' : esEdicion ? 'Actualizar pedido' : 'Crear pedido'}
           </button>
-          <button type="button" className="boton boton-secundario" onClick={() => navegar('/pedidos')}>
+          <button
+            type="button"
+            className="boton boton-secundario"
+            onClick={() => navegar('/pedidos')}
+            disabled={guardando}
+          >
             Cancelar
           </button>
         </div>

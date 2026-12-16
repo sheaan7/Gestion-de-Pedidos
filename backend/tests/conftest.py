@@ -55,3 +55,13 @@ def cliente():
     with TestClient(aplicacion) as cliente_pruebas:
         yield cliente_pruebas
     aplicacion.dependency_overrides.clear()
+
+
+@pytest.fixture
+def encabezados_admin(cliente):
+    configuracion = obtener_configuracion()
+    respuesta = cliente.post(
+        "/api/autenticacion/login",
+        json={"correo": configuracion.admin_correo, "clave": configuracion.admin_clave},
+    )
+    return {"Authorization": f"Bearer {respuesta.json()['token_acceso']}"}

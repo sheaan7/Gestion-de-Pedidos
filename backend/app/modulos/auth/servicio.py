@@ -28,7 +28,7 @@ class ServicioAutenticacion:
             nombre=solicitud.nombre,
             correo=solicitud.correo,
             clave_hash=self.crear_hash(solicitud.clave),
-            rol=solicitud.rol,
+            rol="usuario",
         )
         return self.repositorio.crear(usuario)
 

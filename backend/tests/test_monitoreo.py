@@ -1,4 +1,10 @@
-def test_falla_y_recuperacion(cliente):
+def test_falla_y_recuperacion(cliente, encabezados_admin, monkeypatch):
+    from app.modulos.monitoreo import verificador
+
+    # /estado verifica los nodos por red; en pruebas no existen
+    monkeypatch.setattr(verificador, "verificar_http", lambda ruta, timeout=2: (True, "operativo"))
+    monkeypatch.setattr(verificador, "verificar_mysql", lambda nombre: (True, "operativo"))
+
     respuesta_estado = cliente.get("/api/monitoreo/estado")
     assert respuesta_estado.status_code == 200
     assert respuesta_estado.json()["estado"] == "ok"
@@ -7,6 +13,7 @@ def test_falla_y_recuperacion(cliente):
 
     respuesta_falla = cliente.post(
         "/api/monitoreo/falla",
+        headers=encabezados_admin,
         json={"servicio": "backend-nodo-1", "detalle": "nodo caido"},
     )
     assert respuesta_falla.status_code == 200
@@ -21,6 +28,7 @@ def test_falla_y_recuperacion(cliente):
 
     respuesta_recuperar = cliente.post(
         "/api/monitoreo/recuperar",
+        headers=encabezados_admin,
         json={"servicio": "backend-nodo-1"},
     )
     assert respuesta_recuperar.status_code == 200
@@ -81,3 +89,8 @@ def test_verificar_mysql_usa_resultado_real(monkeypatch):
     exito, detalle = verificador.verificar_mysql("mysql-nodo-1")
     assert exito is False
     assert detalle == "nodo-1 sin conexión"
+
+
+def test_falla_y_recuperar_exigen_admin(cliente):
+    assert cliente.post("/api/monitoreo/falla", json={"servicio": "backend-nodo-1"}).status_code == 401
+    assert cliente.post("/api/monitoreo/recuperar").status_code == 401

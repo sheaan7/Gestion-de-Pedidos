@@ -1,6 +1,21 @@
+<img src="docs/logo.svg" width="96" height="96" alt="">
+
 # Gestión de Pedidos
 
-Plataforma web distribuida para gestionar pedidos con frontend React, backend FastAPI, balanceo NGINX, réplica de datos y herramientas de inspección como phpMyAdmin y Portainer.
+Aplicación web para registrar pedidos y seguir su estado, desde que se crean hasta que se entregan.
+
+![Lista de pedidos con datos ficticios](docs/captura.webp)
+
+**Qué resuelve**
+
+- Reúne los pedidos en una sola lista, con su total y su estado.
+- Respeta el orden de cada pedido: pendiente, en proceso, enviado y entregado.
+- Separa permisos: el administrador modifica y el usuario consulta.
+- Reparte el trabajo entre dos servidores y tres nodos de base de datos.
+
+**Tecnología:** React, FastAPI, MariaDB Galera, NGINX y Docker Compose.
+
+> Proyecto de demostración. Cambia las claves de `.env.example` antes de usarlo fuera de tu equipo.
 
 ## Cómo se usa
 
@@ -29,6 +44,8 @@ Rol: admin
 ```text
 POST /api/autenticacion/registro
 ```
+
+Las cuentas nuevas siempre tienen el rol `usuario`. El administrador se define en `.env`.
 
 5. Para administrar pedidos entra a:
 
@@ -98,7 +115,6 @@ El sistema implementa una arquitectura distribuida basada en:
 Flujo:
 
 Usuario → NGINX → Backend → Base de Datos
-```
 
 ## Diseño operativo
 
@@ -122,7 +138,7 @@ El dashboard consulta:
 - `GET /api/salud/detalle`
 - `GET /api/monitoreo/estado`
 
-Además permite:
+Además, con una sesión de administrador:
 
 - `POST /api/monitoreo/falla`
 - `POST /api/monitoreo/recuperar`
@@ -186,3 +202,10 @@ PMA_PORT=8081
 - El nodo `mysql-nodo-1` usa un arranque guiado para recuperar el estado Galera cuando el volumen quedó marcado como no seguro para bootstrap.
 - phpMyAdmin se expone en un puerto dedicado para no mezclarlo con la SPA.
 - El puerto de phpMyAdmin se puede cambiar con `PMA_PORT`.
+
+## Pruebas
+
+```bash
+cd backend && pip install -r requirements.txt && python -m pytest
+cd ../frontend && npm ci && npm test
+```

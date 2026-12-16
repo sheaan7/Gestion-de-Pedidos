@@ -9,7 +9,6 @@ class RegistroUsuario(BaseModel):
     nombre: str = Field(min_length=1)
     correo: str = Field(min_length=3)
     clave: str = Field(min_length=6)
-    rol: RolUsuario = "usuario"
 
 
 class CredencialesLogin(BaseModel):

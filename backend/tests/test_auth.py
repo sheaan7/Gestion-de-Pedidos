@@ -48,3 +48,12 @@ def test_registro_login_me(cliente):
     assert respuesta_me.status_code == 200
     datos_me = respuesta_me.json()
     assert datos_me["correo"] == "ana@example.com"
+
+
+def test_registro_no_permite_elegir_rol(cliente):
+    respuesta = cliente.post(
+        "/api/autenticacion/registro",
+        json={"nombre": "Eva", "correo": "eva@example.com", "clave": "clave123", "rol": "admin"},
+    )
+    assert respuesta.status_code == 201
+    assert respuesta.json()["rol"] == "usuario"

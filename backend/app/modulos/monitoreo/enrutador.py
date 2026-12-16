@@ -6,7 +6,7 @@ from .servicio import estado_monitoreo
 from .verificador import obtener_estado_real_nodos
 from app.base_datos import gestor_conexion, SessionLocal
 from app.modelos.monitoreo import EventoContenedor, EventoFallover
-from app.modulos.auth.dependencias import obtener_usuario_actual
+from app.modulos.auth.dependencias import obtener_usuario_actual, requerir_admin
 
 
 enrutador = APIRouter(prefix="/monitoreo", tags=["monitoreo"])
@@ -32,13 +32,13 @@ def leer_estado() -> dict[str, object]:
     return estado_monitoreo.obtener_estado()
 
 
-@enrutador.post("/falla")
+@enrutador.post("/falla", dependencies=[Depends(requerir_admin)])
 def simular_falla(solicitud: FallaSolicitud) -> dict[str, object]:
     estado_monitoreo.registrar_falla(solicitud.servicio, solicitud.detalle)
     return estado_monitoreo.obtener_estado()
 
 
-@enrutador.post("/recuperar")
+@enrutador.post("/recuperar", dependencies=[Depends(requerir_admin)])
 def recuperar(solicitud: RecuperacionSolicitud | None = None) -> dict[str, object]:
     estado_monitoreo.recuperar(solicitud.servicio if solicitud else None)
     return estado_monitoreo.obtener_estado()

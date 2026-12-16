@@ -1,8 +1,8 @@
 
-def registrar_y_obtener_token(cliente, correo: str, rol: str = "usuario") -> str:
+def registrar_y_obtener_token(cliente, correo: str) -> str:
     cliente.post(
         "/api/autenticacion/registro",
-        json={"nombre": "Juan", "correo": correo, "clave": "clave123", "rol": rol},
+        json={"nombre": "Juan", "correo": correo, "clave": "clave123"},
     )
     respuesta_login = cliente.post(
         "/api/autenticacion/login",
@@ -11,9 +11,8 @@ def registrar_y_obtener_token(cliente, correo: str, rol: str = "usuario") -> str
     return respuesta_login.json()["token_acceso"]
 
 
-def test_crud_pedidos_y_transiciones(cliente):
-    token = registrar_y_obtener_token(cliente, "juan@example.com", rol="admin")
-    encabezados = {"Authorization": f"Bearer {token}"}
+def test_crud_pedidos_y_transiciones(cliente, encabezados_admin):
+    encabezados = encabezados_admin
 
     respuesta_crear = cliente.post(
         "/api/pedidos",

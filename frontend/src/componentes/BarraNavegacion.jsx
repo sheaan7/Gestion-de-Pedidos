@@ -18,7 +18,10 @@ export default function BarraNavegacion() {
   return (
     <header className="barra-navegacion">
       <div className="barra-contenido">
-        <span className="marca">Gestión de Pedidos</span>
+        <span className="marca">
+          <img src="/logo.svg" width="32" height="32" alt="" />
+          Gestión de Pedidos
+        </span>
         <nav className="menu">
           <div className={`menu-enlaces${menuAbierto ? ' abierto' : ''}`}>
             <NavLink to="/pedidos" className={claseEnlace} onClick={() => setMenuAbierto(false)}>
